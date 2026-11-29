@@ -2534,6 +2534,8 @@ AR_DESTROI:
     MOV modoRocha, 1
     CALL DESENHAR_ROCHA_IDX
     MOV rochaAtiva[BX], 0
+    ADD pontos, PONTOS_CRAT    ; +50 por rocha destruida
+    CALL DESENHAR_PONTOS
 AR_ABSORVE:
     MOV AL, 1
     POP BX
@@ -2568,6 +2570,8 @@ VR_LOOP:
     CMP AX, jipeX
     JG VR_AINDA
     MOV rochaEstado[BX], 1     ; passou sem bater: superada
+    ADD pontos, PONTOS_CRAT    ; +50 por rocha superada
+    CALL DESENHAR_PONTOS
     JMP VR_PROX
 
 VR_AINDA:
