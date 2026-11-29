@@ -2336,24 +2336,21 @@ VC_LOOP:
     JNE VC_PROX                ; ja resolvida
 
     MOV AX, crateraX[BX]
-    ADD AX, CRAT_W             ; borda direita da cratera
+    ADD AX, 10                 ; borda direita do buraco
     CMP AX, jipeX
-    JG VC_AINDA                ; (signed) ainda nao passou totalmente
+    JG VC_AINDA
     CALL PONTUAR_CRATERA       ; passou sem bater: +50
     JMP VC_PROX
 
 VC_AINDA:
+    PUSH DX
     MOV AX, jipeX
-    ADD AX, 20                 ; borda direita do jipe
-    CMP AX, crateraX[BX]
-    JLE VC_PROX                ; jipe ainda esta antes da cratera
-
-    ; ha sobreposicao horizontal: esta no ar?
-    CMP jipeY, CHAO - CRAT_FOLGA
-    JBE VC_PROX                ; alto o bastante: passa por cima
-
-    MOV crateraEstado[BX], 1   ; colidiu: resolve e tira uma vida
-    CALL PERDER_VIDA
+    ADD AX, 18                 ; roda dianteira
+    MOV DX, crateraX[BX]
+    ADD DX, 2                  ; borda esquerda do buraco
+    CMP AX, DX
+    POP DX
+    JLE VC_PROX                ; jipe ainda antes do buraco
 
 VC_PROX:
     ADD BX, 2
