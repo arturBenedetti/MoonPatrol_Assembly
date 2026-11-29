@@ -687,32 +687,21 @@ MAIN ENDP
 ; ============================================================
 
 PLOT_PIXEL PROC NEAR
-    PUSH AX
     PUSH BX
-    PUSH DX
-    PUSH ES
     PUSH DI
-    PUSH SI
-
-    MOV SI, AX
-    MOV AX, 0A000h
-    MOV ES, AX
-
-    MOV AX, DX
-    MOV BX, 320
-    MUL BX
-    MOV DI, AX
+    PUSH ES
+    MOV BX, 0A000h
+    MOV ES, BX
+    MOV BX, DX
+    MOV DI, DX
+    SHL BX, 8
+    SHL DI, 6
+    ADD DI, BX
     ADD DI, CX
-
-    MOV AX, SI
     MOV ES:[DI], AL
-
-    POP SI
-    POP DI
     POP ES
-    POP DX
+    POP DI
     POP BX
-    POP AX
     RET
 PLOT_PIXEL ENDP
 
@@ -1277,22 +1266,19 @@ ESPERA_VSYNC ENDP
 ; ============================================================
 LER_PIXEL PROC NEAR
     PUSH BX
-    PUSH DX
-    PUSH ES
     PUSH DI
-
+    PUSH ES
     MOV AX, 0A000h
     MOV ES, AX
-    MOV AX, DX
-    MOV BX, 320
-    MUL BX
-    MOV DI, AX
+    MOV BX, DX
+    MOV DI, DX
+    SHL BX, 8
+    SHL DI, 6
+    ADD DI, BX
     ADD DI, CX
     MOV AL, ES:[DI]
-
-    POP DI
     POP ES
-    POP DX
+    POP DI
     POP BX
     RET
 LER_PIXEL ENDP
@@ -1341,21 +1327,33 @@ PREENCHER_RETANGULO PROC NEAR
     PUSH CX
     PUSH DX
     PUSH SI
+    PUSH DI
+    PUSH BP
+    PUSH ES
 
-PRE_LINHA:
-    PUSH CX
-    PUSH BX
-PRE_COLUNA:
-    CALL PLOT_PIXEL
-    INC CX
-    DEC BX
-    JNZ PRE_COLUNA
-    POP BX
-    POP CX
-    INC DX
+    MOV BP, BX                 ; BP = largura
+    MOV BL, AL                 ; BL = cor
+    MOV AX, 0A000h
+    MOV ES, AX
+    MOV DI, DX
+    SHL DI, 6
+    MOV AX, DX
+    SHL AX, 8
+    ADD DI, AX
+    ADD DI, CX                 ; DI = Y*320 + X
+    MOV AL, BL                 ; AL = cor
+    CLD
+PRE_L:
+    MOV CX, BP
+    REP STOSB                  ; escreve a linha inteira
+    SUB DI, BP
+    ADD DI, 320                ; proxima linha
     DEC SI
-    JNZ PRE_LINHA
+    JNZ PRE_L
 
+    POP ES
+    POP BP
+    POP DI
     POP SI
     POP DX
     POP CX
@@ -2351,6 +2349,12 @@ VC_AINDA:
     CMP AX, DX
     POP DX
     JLE VC_PROX                ; jipe ainda antes do buraco
+
+    CMP jipeY, CHAO - CRAT_FOLGA
+    JBE VC_PROX                ; no ar: passa por cima
+
+    MOV crateraEstado[BX], 1   ; colidiu
+    CALL PERDER_VIDA
 
 VC_PROX:
     ADD BX, 2
