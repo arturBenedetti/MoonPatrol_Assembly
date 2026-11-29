@@ -97,6 +97,23 @@ crateraX     DW 0, 0, 0
 crateraTipo  DW 0, 0, 0      ; 0, 2 ou 4 (indice em tabCrat, em bytes)
 gapCrat      DW 0            ; px ate a proxima cratera nascer
 modoCrat     DB 0            ; 0 = desenha, 1 = apaga
+PONTOS_CRAT  EQU 50
+CRAT_FOLGA   EQU 5           ; tolerancia: jipe "no chao" se jipeY > CHAO - 5
+crateraEstado DW 0, 0, 0     ; 0 = pendente, 1 = ja resolvida
+MAX_ROCHAS   EQU 4
+ROCHA_W      EQU 12
+ROCHA_H      EQU 10
+ROCHA_Y      EQU SOLO - ROCHA_H   ; topo da rocha = 160 (apoiada no piso)
+ROCHA_MARGEM EQU 30               ; folga entre rocha e crateras
+ROCHA_FOLGA  EQU 3                ; tolerancia na colisao com o jipe
+JIPE_H       EQU 10
+
+rochaAtiva   DW 0, 0, 0, 0
+rochaX       DW 0, 0, 0, 0
+rochaTipo    DW 0, 0, 0, 0        ; 0, 2, 4 ou 6 (indice em tabRocha)
+rochaHits    DW 0, 0, 0, 0        ; tiros recebidos (rocha 4)
+rochaEstado  DW 0, 0, 0, 0        ; 0 = pendente, 1 = resolvida
+modoRocha    DB 0                 ; 0 = desenha, 1 = apaga
 
 ; Titulos sem espacos desnecessarios nas pontas (Carregamento ultra-rapido)
 titulo1  DB '__  __', '$'
@@ -288,6 +305,7 @@ cratera3_map DB 4, 4, 4, 7, 7, 7, 7, 7, 7, 7, 7, 4, 4, 4
            
 tabNaves    DW OFFSET nave1_map, OFFSET nave2_map, OFFSET nave3_map
 tabCrat     DW OFFSET cratera1_map, OFFSET cratera2_map, OFFSET cratera3_map
+tabRocha    DW OFFSET rocha1_map, OFFSET rocha2_map, OFFSET rocha3_map, OFFSET rocha4_map
 
 selecao DB 0
 animX   DW 10    ; Posicao X em pixels (0..319)
@@ -441,6 +459,10 @@ ABRIR_JOGO:
     MOV crateraAtiva, 0
     MOV crateraAtiva + 2, 0
     MOV crateraAtiva + 4, 0
+    MOV rochaAtiva, 0
+    MOV rochaAtiva + 2, 0
+    MOV rochaAtiva + 4, 0
+    MOV rochaAtiva + 6, 0
     MOV gapCrat, 60            ; primeira cratera aparece logo
 
     ; Estado inicial
@@ -589,12 +611,16 @@ PRECISA_REDESENHAR:
 FIM_QUADRO:
     CALL ATUALIZAR_TIROS
     CALL ATUALIZAR_NAVES
-    CALL ATUALIZAR_BOMBAS      ; disparos das naves
+    CALL ATUALIZAR_BOMBAS
     CALL ATUALIZAR_TEMPO
+    CALL VERIFICAR_CRATERAS
+    CALL VERIFICAR_ROCHAS
     CALL ATUALIZAR_CRATERAS
+    CALL ATUALIZAR_ROCHAS
+    CALL DESENHAR_JIPE         ; repinta o jipe por cima das rochas
     CMP vidas, 0
     JNE TEM_VIDA
-    JMP GAME_OVER              ; sem vidas
+    JMP GAME_OVER
 TEM_VIDA:
     CMP tempoRestante, 0
     JNE CONTINUA_JOGO
@@ -1471,14 +1497,14 @@ MTF_PASSO:
     CMP tiroFrDist, ALCANCE_FRENTE
     JAE MTF_DESATIVA            ; percorreu 50 px
 
-    MOV CX, tiroFrX             ; olha a coluna logo a frente (2 pixels)
+    MOV CX, tiroFrX             ; coluna logo a frente (2 pixels)
     ADD CX, 4
     MOV DX, tiroFrY
-    CALL EH_ROCHA
+    CALL ACERTAR_ROCHA
     CMP AL, 1
     JE MTF_ACERTOU
     INC DX
-    CALL EH_ROCHA
+    CALL ACERTAR_ROCHA
     CMP AL, 1
     JE MTF_ACERTOU
 
@@ -2235,6 +2261,7 @@ AC_LOOP:
     JMP AC_PROX
 
 AC_SAIU:
+    CALL PONTUAR_CRATERA
     MOV crateraAtiva[BX], 0
 
 AC_PROX:
@@ -2263,11 +2290,13 @@ AC_ACHOU:
     MOV crateraTipo[BX], AX
     MOV crateraX[BX], 320      ; entra pela direita
     MOV crateraAtiva[BX], 1
+    MOV crateraEstado[BX], 0
 
     MOV CX, 100                ; folga aleatoria (0..99)
     CALL RANDOM
-    ADD AX, CRAT_W + CRAT_DIST ; largura da cratera + distancia minima
+    ADD AX, CRAT_W + CRAT_DIST
     MOV gapCrat, AX
+    CALL CRIAR_ROCHA
 
 AC_FIM:
     POP CX
@@ -2275,5 +2304,292 @@ AC_FIM:
     POP AX
     RET
 ATUALIZAR_CRATERAS ENDP
+
+; ============================================================
+; Rotina: PONTUAR_CRATERA   (BX = indice da cratera)
+; Da 50 pontos uma unica vez (so se o estado for 0)
+; ============================================================
+PONTUAR_CRATERA PROC NEAR
+    CMP crateraEstado[BX], 0
+    JNE PCR_FIM
+    MOV crateraEstado[BX], 1
+    ADD pontos, PONTOS_CRAT
+    CALL DESENHAR_PONTOS
+PCR_FIM:
+    RET
+PONTUAR_CRATERA ENDP
+
+; ============================================================
+; Rotina: VERIFICAR_CRATERAS
+; Para cada cratera pendente: pontua se o jipe ja passou,
+; ou tira uma vida se ele esta sobre ela sem ter saltado
+; ============================================================
+VERIFICAR_CRATERAS PROC NEAR
+    PUSH AX
+    PUSH BX
+
+    XOR BX, BX
+VC_LOOP:
+    CMP crateraAtiva[BX], 0
+    JE VC_PROX
+    CMP crateraEstado[BX], 0
+    JNE VC_PROX                ; ja resolvida
+
+    MOV AX, crateraX[BX]
+    ADD AX, CRAT_W             ; borda direita da cratera
+    CMP AX, jipeX
+    JG VC_AINDA                ; (signed) ainda nao passou totalmente
+    CALL PONTUAR_CRATERA       ; passou sem bater: +50
+    JMP VC_PROX
+
+VC_AINDA:
+    MOV AX, jipeX
+    ADD AX, 20                 ; borda direita do jipe
+    CMP AX, crateraX[BX]
+    JLE VC_PROX                ; jipe ainda esta antes da cratera
+
+    ; ha sobreposicao horizontal: esta no ar?
+    CMP jipeY, CHAO - CRAT_FOLGA
+    JBE VC_PROX                ; alto o bastante: passa por cima
+
+    MOV crateraEstado[BX], 1   ; colidiu: resolve e tira uma vida
+    CALL PERDER_VIDA
+
+VC_PROX:
+    ADD BX, 2
+    CMP BX, MAX_CRAT * 2
+    JB VC_LOOP
+
+    POP BX
+    POP AX
+    RET
+VERIFICAR_CRATERAS ENDP
+
+; ============================================================
+; CRIAR_ROCHA: sorteia tipo e posicao entre esta cratera (X=320)
+; e a proxima (X = 320 + gapCrat). Usa gapCrat ja sorteado.
+; ============================================================
+CRIAR_ROCHA PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+
+    XOR BX, BX
+CR_BUSCA:
+    CMP rochaAtiva[BX], 0
+    JE CR_ACHOU
+    ADD BX, 2
+    CMP BX, MAX_ROCHAS * 2
+    JB CR_BUSCA
+    JMP CR_FIM                 ; sem vaga: nao cria
+
+CR_ACHOU:
+    MOV CX, 4                  ; tipo aleatorio (0..3)
+    CALL RANDOM
+    SHL AX, 1
+    MOV rochaTipo[BX], AX
+    MOV rochaHits[BX], 0
+    MOV rochaEstado[BX], 0
+
+    MOV CX, gapCrat            ; posicoes possiveis na faixa plana
+    SUB CX, CRAT_W + ROCHA_W + 2 * ROCHA_MARGEM
+    CALL RANDOM                ; AX = 0..CX-1
+    ADD AX, 320 + CRAT_W + ROCHA_MARGEM
+    MOV rochaX[BX], AX
+    MOV rochaAtiva[BX], 1
+
+CR_FIM:
+    POP CX
+    POP BX
+    POP AX
+    RET
+CRIAR_ROCHA ENDP
+
+; ============================================================
+; DESENHAR_ROCHA_IDX (BX = indice 0, 2, 4, 6)
+; modoRocha = 0: desenha | 1: apaga so os pixels de cor 6 ou 2
+; (assim nao estraga o jipe quando ele esta sobreposto)
+; ============================================================
+DESENHAR_ROCHA_IDX PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+    PUSH DX
+    PUSH SI
+    PUSH DI
+
+    MOV CX, rochaX[BX]
+    MOV DX, ROCHA_Y
+    MOV SI, rochaTipo[BX]
+    MOV DI, tabRocha[SI]
+    MOV SI, ROCHA_H
+
+DR_LINHA:
+    PUSH CX
+    MOV BX, ROCHA_W
+DR_COL:
+    CMP CX, 320                ; fora da tela (negativo ou >= 320)
+    JAE DR_PULA
+    MOV AL, [DI]
+    CMP AL, 7                  ; transparente
+    JE DR_PULA
+    CMP modoRocha, 0
+    JE DR_PLOT
+    CALL LER_PIXEL             ; apagando: so mexe em pixel de rocha
+    CMP AL, 6
+    JE DR_ZERA
+    CMP AL, 2
+    JNE DR_PULA
+DR_ZERA:
+    XOR AL, AL
+DR_PLOT:
+    CALL PLOT_PIXEL
+DR_PULA:
+    INC CX
+    INC DI
+    DEC BX
+    JNZ DR_COL
+    POP CX
+    INC DX
+    DEC SI
+    JNZ DR_LINHA
+
+    POP DI
+    POP SI
+    POP DX
+    POP CX
+    POP BX
+    POP AX
+    RET
+DESENHAR_ROCHA_IDX ENDP
+
+; ============================================================
+; ATUALIZAR_ROCHAS: move as rochas junto com o cenario
+; ============================================================
+ATUALIZAR_ROCHAS PROC NEAR
+    PUSH BX
+
+    XOR BX, BX
+AR2_LOOP:
+    CMP rochaAtiva[BX], 0
+    JE AR2_PROX
+
+    MOV modoRocha, 1           ; apaga na posicao antiga
+    CALL DESENHAR_ROCHA_IDX
+
+    SUB rochaX[BX], VEL_CHAO
+    CMP rochaX[BX], -ROCHA_W   ; saiu pela esquerda?
+    JLE AR2_SAIU
+
+    MOV modoRocha, 0           ; desenha na nova
+    CALL DESENHAR_ROCHA_IDX
+    JMP AR2_PROX
+
+AR2_SAIU:
+    MOV rochaAtiva[BX], 0
+
+AR2_PROX:
+    ADD BX, 2
+    CMP BX, MAX_ROCHAS * 2
+    JB AR2_LOOP
+
+    POP BX
+    RET
+ATUALIZAR_ROCHAS ENDP
+
+; ============================================================
+; ACERTAR_ROCHA: o pixel (CX, DX) do tiro bateu em alguma rocha?
+; Saida: AL = 1 se bateu (o tiro some), 0 se nao
+;  Rocha 1 (tipo 0): indestrutivel, absorve o tiro
+;  Rochas 2 e 3 (tipos 2, 4): destruidas no 1o tiro
+;  Rocha 4 (tipo 6): destruida no 2o tiro
+; ============================================================
+ACERTAR_ROCHA PROC NEAR
+    PUSH BX
+
+    XOR BX, BX
+AR_LOOP:
+    CMP rochaAtiva[BX], 0
+    JE AR_PROX
+    MOV AX, rochaX[BX]
+    CMP CX, AX
+    JL AR_PROX
+    ADD AX, ROCHA_W
+    CMP CX, AX
+    JGE AR_PROX
+    CMP DX, ROCHA_Y
+    JL AR_PROX
+    CMP DX, ROCHA_Y + ROCHA_H
+    JGE AR_PROX
+
+    MOV AX, rochaTipo[BX]      ; acertou esta rocha
+    CMP AX, 0
+    JE AR_ABSORVE              ; rocha 1: nada acontece
+    CMP AX, 6
+    JNE AR_DESTROI             ; rochas 2 e 3: destroi
+    INC rochaHits[BX]          ; rocha 4: conta o tiro
+    CMP rochaHits[BX], 2
+    JB AR_ABSORVE
+AR_DESTROI:
+    MOV modoRocha, 1
+    CALL DESENHAR_ROCHA_IDX
+    MOV rochaAtiva[BX], 0
+AR_ABSORVE:
+    MOV AL, 1
+    POP BX
+    RET
+
+AR_PROX:
+    ADD BX, 2
+    CMP BX, MAX_ROCHAS * 2
+    JB AR_LOOP
+    XOR AL, AL
+    POP BX
+    RET
+ACERTAR_ROCHA ENDP
+
+; ============================================================
+; VERIFICAR_ROCHAS: perde uma vida (uma unica vez por rocha)
+; se o jipe encosta nela; marca como superada se passou
+; ============================================================
+VERIFICAR_ROCHAS PROC NEAR
+    PUSH AX
+    PUSH BX
+
+    XOR BX, BX
+VR_LOOP:
+    CMP rochaAtiva[BX], 0
+    JE VR_PROX
+    CMP rochaEstado[BX], 0
+    JNE VR_PROX                ; ja resolvida
+
+    MOV AX, rochaX[BX]
+    ADD AX, ROCHA_W            ; borda direita da rocha
+    CMP AX, jipeX
+    JG VR_AINDA
+    MOV rochaEstado[BX], 1     ; passou sem bater: superada
+    JMP VR_PROX
+
+VR_AINDA:
+    MOV AX, jipeX
+    ADD AX, 20                 ; borda direita do jipe
+    CMP AX, rochaX[BX]
+    JLE VR_PROX                ; jipe ainda esta antes da rocha
+
+    CMP jipeY, ROCHA_Y - JIPE_H + ROCHA_FOLGA
+    JBE VR_PROX                ; alto o bastante: passa por cima
+
+    MOV rochaEstado[BX], 1     ; colidiu
+    CALL PERDER_VIDA
+
+VR_PROX:
+    ADD BX, 2
+    CMP BX, MAX_ROCHAS * 2
+    JB VR_LOOP
+
+    POP BX
+    POP AX
+    RET
+VERIFICAR_ROCHAS ENDP
 
 END MAIN
