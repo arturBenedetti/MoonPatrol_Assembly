@@ -131,10 +131,24 @@ titulo9  DB '|  ___/ _` | __| __//_  \| |', '$'
 titulo10 DB '| |  | (_| | |_| | | (_) | |', '$'
 titulo11 DB '|_|   \__,_|\__|_|  \___/|_|', '$'
 
+goG1  DB '  ___   _   __  __ ___ ', '$'
+goG2  DB ' / __| /_\ |  \/  | __|', '$'
+goG3  DB '| (_ |/ _ \| |\/| | _| ', '$'
+goG4  DB ' \___/_/ \_\_|  |_|___|', '$'
+
+goO1  DB '   _____   _____ ___ ', '$'
+goO2  DB '  / _ \ \ / / __| _ \', '$'
+goO3  DB ' | (_) \ V /| _||   /', '$'
+goO4  DB '  \___/ \_/ |___|_|_\', '$'
+
+GO_COL_G   EQU 8     ; (40 - 23) / 2
+GO_COL_O   EQU 9     ; (40 - 21) / 2
+GO_LIN_G   EQU 8     ; GAME nas linhas de texto 8 a 11
+GO_LIN_O   EQU 13    ; OVER nas linhas de texto 13 a 16
+
 jogarTxt  DB 'JOGAR', '$'
 sairTxt   DB 'SAIR', '$'
 msgSair   DB 'Obrigado por jogar!', '$'
-msgGameOver    DB 'GAME OVER', '$'
 msgScore       DB 'SCORE: ', '$'
 
 relogio_map DB 0, 0, 0Eh, 0Eh, 0Eh, 0, 0
@@ -632,22 +646,45 @@ CONTINUA_JOGO:
     JMP LOOP_JOGO
     
 GAME_OVER:
-    ; fundo preto atras do texto
-    MOV CX, 112
-    MOV DX, 92
-    MOV BX, 96
-    MOV SI, 16
+    ; limpa a area central (x=56..263, y=56..155)
+    MOV CX, 56
+    MOV DX, 56
+    MOV BX, 208
+    MOV SI, 100
     XOR AL, AL
     CALL PREENCHER_RETANGULO
 
-    ; texto vermelho centralizado (coluna 15, linha 12)
-    MOV BL, 0Ch
-    MOV DH, 12
-    MOV DL, 15
-    MOV SI, OFFSET msgGameOver
+    MOV BL, 0Ch                ; vermelho
+
+    MOV DL, GO_COL_G
+    MOV DH, GO_LIN_G
+    MOV SI, OFFSET goG1
+    CALL IMPRIMIR_TEXTO_COR
+    MOV DH, GO_LIN_G + 1
+    MOV SI, OFFSET goG2
+    CALL IMPRIMIR_TEXTO_COR
+    MOV DH, GO_LIN_G + 2
+    MOV SI, OFFSET goG3
+    CALL IMPRIMIR_TEXTO_COR
+    MOV DH, GO_LIN_G + 3
+    MOV SI, OFFSET goG4
     CALL IMPRIMIR_TEXTO_COR
 
-    CALL DESENHAR_SCORE_FINAL  ; <-- nova linha
+    MOV DL, GO_COL_O
+    MOV DH, GO_LIN_O
+    MOV SI, OFFSET goO1
+    CALL IMPRIMIR_TEXTO_COR
+    MOV DH, GO_LIN_O + 1
+    MOV SI, OFFSET goO2
+    CALL IMPRIMIR_TEXTO_COR
+    MOV DH, GO_LIN_O + 2
+    MOV SI, OFFSET goO3
+    CALL IMPRIMIR_TEXTO_COR
+    MOV DH, GO_LIN_O + 3
+    MOV SI, OFFSET goO4
+    CALL IMPRIMIR_TEXTO_COR
+
+    CALL DESENHAR_SCORE_FINAL
 
     ; descarta teclas apertadas durante o jogo
 GO_LIMPA_TECLADO:
@@ -2164,7 +2201,7 @@ DESENHAR_SCORE_FINAL PROC NEAR
 
     ; limpa a area do score (96x8 px na linha 14)
     MOV CX, 112
-    MOV DX, 112
+    MOV DX, 144
     MOV BX, 96
     MOV SI, 8
     XOR AL, AL
@@ -2172,7 +2209,7 @@ DESENHAR_SCORE_FINAL PROC NEAR
 
     ; rotulo "SCORE: "
     MOV BL, 0Fh                ; branco
-    MOV DH, 14
+    MOV DH, 18
     MOV DL, 14
     MOV SI, OFFSET msgScore
     CALL IMPRIMIR_TEXTO_COR
@@ -2188,7 +2225,7 @@ DSF_DIV:
     LOOP DSF_DIV
 
     ; imprime do mais significativo ao menos, apos o rotulo (coluna 21)
-    MOV DH, 14
+    MOV DH, 18
     MOV DL, 21
     MOV CX, 5
 DSF_PRINT:
