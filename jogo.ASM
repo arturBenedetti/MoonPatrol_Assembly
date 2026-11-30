@@ -107,6 +107,8 @@ ROCHA_Y      EQU SOLO - ROCHA_H   ; topo da rocha = 160 (apoiada no piso)
 ROCHA_MARGEM EQU 30               ; folga entre rocha e crateras
 ROCHA_FOLGA  EQU 3                ; tolerancia na colisao com o jipe
 JIPE_H       EQU 10
+JIPE_W       EQU 20     ; largura do jipe
+JIPE_X_INI   EQU 0      ; coluna inicial do jipe
 
 rochaAtiva   DW 0, 0, 0, 0
 rochaX       DW 0, 0, 0, 0
@@ -466,7 +468,7 @@ ABRIR_JOGO:
     MOV gapCrat, 60            ; primeira cratera aparece logo
 
     ; Estado inicial
-    MOV jipeX, 0
+    MOV jipeX, JIPE_X_INI
     MOV jipeY, CHAO
     MOV estadoPulo, 0
     MOV deslocTopo, 0
@@ -1916,6 +1918,13 @@ APAGAR_BOMBA ENDP
 ; Rotina: PERDER_VIDA
 ; Tira uma vida e redesenha os coracoes do HUD
 ; ============================================================
+; ============================================================
+; Rotina: PERDER_VIDA
+; Funcao: tira uma vida, atualiza os coracoes do HUD e, se ainda
+;         houver vidas, recria o jipe na coluna 0 (JIPE_X_INI)
+; Entrada: nenhuma (usa vidas, jipeX, jipeY)
+; Saida: vidas decrementada; jipeX/jipeY/estadoPulo reiniciados
+; ============================================================
 PERDER_VIDA PROC NEAR
     PUSH AX
     PUSH BX
@@ -1928,24 +1937,44 @@ PERDER_VIDA PROC NEAR
     JE PV_FIM
     DEC vidas
 
-    XOR CX, CX                 ; apaga a area dos coracoes (18x11)
+    ; ---- apaga o jipe destruido (posicao atual) ----
+    MOV CX, jipeX
+    MOV DX, jipeY
+    MOV BX, JIPE_W
+    MOV SI, JIPE_H
+    CALL APAGAR_RETANGULO
+
+    ; ---- reposiciona o novo jipe na coluna 0, no chao ----
+    MOV jipeX, JIPE_X_INI
+    MOV jipeY, CHAO
+    MOV estadoPulo, 0
+    MOV deslocTopo, 0
+    MOV oldX, JIPE_X_INI        ; evita apagar posicao antiga no proximo quadro
+    MOV oldY, CHAO
+    MOV pedidoTiro, 0
+
+    ; ---- atualiza os coracoes ----
+    XOR CX, CX
     XOR DX, DX
     MOV BX, 18
     MOV SI, 11
     CALL APAGAR_RETANGULO
 
     CMP vidas, 0
-    JE PV_FIM
+    JE PV_FIM                   ; sem vidas: GAME OVER sera chamado no quadro
+
     MOV DI, OFFSET vida1_map
     CMP vidas, 1
     JE PV_DESENHA
-    MOV DI, OFFSET vida2_map   ; vidas = 2
+    MOV DI, OFFSET vida2_map    ; vidas = 2
 PV_DESENHA:
     XOR CX, CX
     XOR DX, DX
     MOV BX, 18
     MOV SI, 11
     CALL DESENHAR_SPRITE
+
+    CALL DESENHAR_JIPE          ; novo jipe na coluna 0
 
 PV_FIM:
     POP DI
