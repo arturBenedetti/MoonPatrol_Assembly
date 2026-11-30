@@ -98,14 +98,15 @@ crateraTipo  DW 0, 0, 0      ; 0, 2 ou 4 (indice em tabCrat, em bytes)
 gapCrat      DW 0            ; px ate a proxima cratera nascer
 modoCrat     DB 0            ; 0 = desenha, 1 = apaga
 PONTOS_CRAT  EQU 50
-CRAT_FOLGA   EQU 5           ; tolerancia: jipe "no chao" se jipeY > CHAO - 5
+CRAT_FOLGA   EQU 3           ; tolerancia: jipe "no chao" se jipeY > CHAO - 5
 crateraEstado DW 0, 0, 0     ; 0 = pendente, 1 = ja resolvida
+
 MAX_ROCHAS   EQU 4
 ROCHA_W      EQU 12
 ROCHA_H      EQU 10
 ROCHA_Y      EQU SOLO - ROCHA_H   ; topo da rocha = 160 (apoiada no piso)
 ROCHA_MARGEM EQU 30               ; folga entre rocha e crateras
-ROCHA_FOLGA  EQU 3                ; tolerancia na colisao com o jipe
+ROCHA_FOLGA  EQU 5                ; tolerancia na colisao com o jipe
 JIPE_H       EQU 10
 JIPE_W       EQU 20     ; largura do jipe
 JIPE_X_INI   EQU 0      ; coluna inicial do jipe
@@ -2363,20 +2364,16 @@ VC_LOOP:
     JNE VC_PROX                ; ja resolvida
 
     MOV AX, crateraX[BX]
-    ADD AX, 10                 ; borda direita do buraco
+    ADD AX, 7                  ; borda direita do buraco (+11) - margem do jipe (4)
     CMP AX, jipeX
     JG VC_AINDA
     CALL PONTUAR_CRATERA       ; passou sem bater: +50
     JMP VC_PROX
 
 VC_AINDA:
-    PUSH DX
     MOV AX, jipeX
-    ADD AX, 18                 ; roda dianteira
-    MOV DX, crateraX[BX]
-    ADD DX, 2                  ; borda esquerda do buraco
-    CMP AX, DX
-    POP DX
+    ADD AX, 13                 ; frente do corpo (+16) - borda do buraco (3)
+    CMP AX, crateraX[BX]
     JLE VC_PROX                ; jipe ainda antes do buraco
 
     CMP jipeY, CHAO - CRAT_FOLGA
@@ -2596,19 +2593,19 @@ VR_LOOP:
     JNE VR_PROX                ; ja resolvida
 
     MOV AX, rochaX[BX]
-    ADD AX, ROCHA_W            ; borda direita da rocha
+    ADD AX, 7                  ; borda direita da rocha util (+11) - margem do jipe (4)
     CMP AX, jipeX
     JG VR_AINDA
     MOV rochaEstado[BX], 1     ; passou sem bater: superada
-    ADD pontos, PONTOS_CRAT    ; +50 por rocha superada
+    ADD pontos, PONTOS_CRAT
     CALL DESENHAR_PONTOS
     JMP VR_PROX
 
 VR_AINDA:
     MOV AX, jipeX
-    ADD AX, 20                 ; borda direita do jipe
+    ADD AX, 15                 ; frente do corpo (+16) - borda da rocha (1)
     CMP AX, rochaX[BX]
-    JLE VR_PROX                ; jipe ainda esta antes da rocha
+    JLE VR_PROX
 
     CMP jipeY, ROCHA_Y - JIPE_H + ROCHA_FOLGA
     JBE VR_PROX                ; alto o bastante: passa por cima
