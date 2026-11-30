@@ -324,6 +324,17 @@ tabNaves    DW OFFSET nave1_map, OFFSET nave2_map, OFFSET nave3_map
 tabCrat     DW OFFSET cratera1_map, OFFSET cratera2_map, OFFSET cratera3_map
 tabRocha    DW OFFSET rocha1_map, OFFSET rocha2_map, OFFSET rocha3_map, OFFSET rocha4_map
 
+MENU_Y       EQU 100     ; linha dos elementos (entre o titulo e o menu)
+MENU_VEL     EQU 1       ; px por quadro
+MENU_N       EQU 4       ; jipe + 3 naves
+MENU_REINI   EQU -20     ; X de reaparecimento (fora da tela, a esquerda)
+
+menuX        DW 10, 60, 100, 140
+menuW        DW 20, 14, 14, 14
+menuH        DW 10, 14, 14, 14
+menuMap      DW OFFSET jipe_map, OFFSET nave1_map, OFFSET nave2_map, OFFSET nave3_map
+spriteApagar DB 0        ; 1 = DESENHAR_SPRITE_CLIP apaga em vez de desenhar
+
 selecao DB 0
 animX   DW 10    ; Posicao X em pixels (0..319)
 
@@ -348,41 +359,11 @@ MENU_PRINCIPAL:
     CALL DESENHAR_TITULO
     CALL DESENHAR_OPCOES
     
-    ; ==========================================================
-    ; EXIBIR JIPE E AS 3 NAVES NO MENU
-    ; ==========================================================
-    
-    ; 1. Desenhar o Jipe
-    MOV CX, 95
-    MOV DX, 100
-    MOV BX, 20
-    MOV SI, 10
-    MOV DI, OFFSET jipe_map
-    CALL DESENHAR_SPRITE
-
-    ; 2. Desenhar a Nave 1
-    MOV CX, 140
-    MOV DX, 100
-    MOV BX, 14
-    MOV SI, 14
-    MOV DI, OFFSET nave1_map
-    CALL DESENHAR_SPRITE
-
-    ; 3. Desenhar a Nave 2
-    MOV CX, 170
-    MOV DX, 100
-    MOV BX, 14
-    MOV SI, 14
-    MOV DI, OFFSET nave2_map
-    CALL DESENHAR_SPRITE
-
-    ; 4. Desenhar a Nave 3
-    MOV CX, 200
-    MOV DX, 100
-    MOV BX, 14
-    MOV SI, 14
-    MOV DI, OFFSET nave3_map
-    CALL DESENHAR_SPRITE
+    ; posicoes iniciais dos elementos animados
+    MOV menuX, 10
+    MOV menuX + 2, 60
+    MOV menuX + 4, 100
+    MOV menuX + 6, 140
 
 CICLO_MENU:
 
@@ -1078,70 +1059,120 @@ SAIR_COR_OK:
 
 DESENHAR_OPCOES ENDP
 
-
 ; ============================================================
 ; Rotina: ANIMAR_ELEMENTOS
-; Funcao: Anima o jipe e a nave na parte inferior da tela
+; Funcao: anima o jipe e as 3 naves do menu, da esquerda para a
+;         direita; ao sair pela direita, reaparecem pela esquerda
+; Entrada: menuX/menuW/menuH/menuMap (tabelas), MENU_Y, MENU_VEL
+; Saida: menuX atualizado e elementos redesenhados na tela
 ; ============================================================
-
 ANIMAR_ELEMENTOS PROC NEAR
+    PUSH BX
 
+    CALL ESPERA_VSYNC          ; ritmo da animacao
+
+    XOR BX, BX                 ; indice em bytes (0, 2, 4, 6)
+AE_LOOP:
+    MOV spriteApagar, 1        ; apaga na posicao atual
+    CALL DESENHAR_ELEM_MENU
+
+    ADD menuX[BX], MENU_VEL
+    CMP menuX[BX], 320
+    JL AE_DESENHA              ; ainda na tela
+    MOV menuX[BX], MENU_REINI  ; saiu pela direita: volta pela esquerda
+
+AE_DESENHA:
+    MOV spriteApagar, 0        ; desenha na nova posicao
+    CALL DESENHAR_ELEM_MENU
+
+    ADD BX, 2
+    CMP BX, MENU_N * 2
+    JB AE_LOOP
+
+    POP BX
+    RET
+ANIMAR_ELEMENTOS ENDP
+
+; ============================================================
+; Rotina: DESENHAR_ELEM_MENU
+; Funcao: desenha (ou apaga) um elemento da tabela do menu
+; Entrada: BX = indice em bytes (0, 2, 4, 6); spriteApagar
+; Saida: nenhuma (BX preservado)
+; ============================================================
+DESENHAR_ELEM_MENU PROC NEAR
     PUSH AX
     PUSH BX
     PUSH CX
     PUSH DX
     PUSH SI
+    PUSH DI
 
-    MOV CX, 4000
-ATRASO:
-    LOOP ATRASO
+    MOV CX, menuX[BX]
+    MOV DX, MENU_Y
+    MOV SI, menuH[BX]
+    MOV DI, menuMap[BX]
+    MOV BX, menuW[BX]
+    CALL DESENHAR_SPRITE_CLIP
 
-    ; Apaga posicao anterior
-    MOV CX, animX
-    MOV DX, 188
-    MOV BX, 12
-    MOV SI, 8
-    MOV AL, 0
-
-    MOV CX, animX
-    ADD CX, 30
-    MOV DX, 180
-    MOV BX, 10
-    MOV SI, 6
-
-    ; Avanca X
-    ADD animX, 2
-    CMP animX, 270
-    JB POSICAO_OK
-
-    MOV animX, 10
-
-POSICAO_OK:
-
-    ; Desenha Jipe (Amarelo)
-    MOV CX, animX
-    MOV DX, 188
-    MOV BX, 12
-    MOV SI, 8
-    MOV AL, 0Eh
-
-    ; Desenha Nave (Ciano)
-    MOV CX, animX
-    ADD CX, 30
-    MOV DX, 180
-    MOV BX, 10
-    MOV SI, 6
-    MOV AL, 0Bh
-
+    POP DI
     POP SI
     POP DX
     POP CX
     POP BX
     POP AX
-
     RET
+DESENHAR_ELEM_MENU ENDP
 
-ANIMAR_ELEMENTOS ENDP
+; ============================================================
+; Rotina: DESENHAR_SPRITE_CLIP
+; Funcao: desenha um sprite (cor 7 = transparente) recortando as
+;         bordas esquerda e direita da tela. Com spriteApagar = 1,
+;         pinta de preto os pixels que o sprite ocuparia.
+; Entrada: CX = X (pode ser negativo), DX = Y, BX = largura,
+;          SI = altura, DI = offset do mapa, spriteApagar
+; Saida: nenhuma
+; ============================================================
+DESENHAR_SPRITE_CLIP PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+    PUSH DX
+    PUSH SI
+    PUSH DI
+
+DSC_LINHA:
+    PUSH CX
+    PUSH BX
+DSC_COL:
+    MOV AL, [DI]
+    CMP AL, 7                  ; transparente
+    JE DSC_PULA
+    CMP CX, 320                ; fora da tela (negativo ou >= 320)
+    JAE DSC_PULA
+    CMP spriteApagar, 0
+    JE DSC_PLOT
+    XOR AL, AL                 ; apagando: preto
+DSC_PLOT:
+    CALL PLOT_PIXEL
+DSC_PULA:
+    INC CX
+    INC DI
+    DEC BX
+    JNZ DSC_COL
+    POP BX
+    POP CX
+    INC DX
+    DEC SI
+    JNZ DSC_LINHA
+
+    POP DI
+    POP SI
+    POP DX
+    POP CX
+    POP BX
+    POP AX
+    RET
+DESENHAR_SPRITE_CLIP ENDP
 
 ; ============================================================
 ; Rotina: DESENHAR_SPRITE
@@ -2189,7 +2220,7 @@ DESENHAR_PONTOS ENDP
 
 ; ============================================================
 ; Rotina: DESENHAR_SCORE_FINAL
-; Escreve "SCORE: 00000" em branco, na linha 14, centralizado
+; Escreve "SCORE: 00000" em branco, na linha 18, centralizado
 ; (12 caracteres = 96 px, de x=112 a x=207, centro exato em 160)
 ; ============================================================
 DESENHAR_SCORE_FINAL PROC NEAR
@@ -2199,7 +2230,7 @@ DESENHAR_SCORE_FINAL PROC NEAR
     PUSH DX
     PUSH SI
 
-    ; limpa a area do score (96x8 px na linha 14)
+    ; limpa a area do score (96x8 px na linha 18)
     MOV CX, 112
     MOV DX, 144
     MOV BX, 96
