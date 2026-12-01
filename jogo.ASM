@@ -338,6 +338,30 @@ spriteApagar DB 0        ; 1 = DESENHAR_SPRITE_CLIP apaga em vez de desenhar
 selecao DB 0
 animX   DW 10    ; Posicao X em pixels (0..319)
 
+BG_W         EQU 256            ; largura do mapa
+BG_H         EQU 64             ; altura do mapa
+BG_Y         EQU SOLO - BG_H    ; topo da faixa (106)
+AZUL_DIV     EQU 2              ; azul anda 1 px a cada 2 quadros
+
+scrollAzul   DW 0
+scrollVerde  DW 0
+azulCnt      DB 0
+fundoAtivo   DB 0               ; 1 = apagar com a cor do fundo
+bgLinha      DW 0
+bgOff        DW 0
+
+tabPronta    DB 0
+tabCol       DW 0
+tabBase      DW 0
+rfX          DW 0
+rfIdx        DB 0
+rfTab        DW 0
+chV          DB 512 DUP(0)   ; verde: [0..255] = 1a linha que muda, [256..511] = ultima
+chA          DB 512 DUP(0)   ; azul: idem
+
+INCLUDE azul.inc
+INCLUDE verde.inc
+
 .CODE
 
 ; ============================================================
@@ -429,6 +453,17 @@ ABRIR_JOGO:
 
     MOV AX, 0013h
     INT 10h
+    
+    MOV scrollAzul, 0
+    MOV scrollVerde, 0
+    MOV azulCnt, 0
+    MOV fundoAtivo, 1
+    CMP tabPronta, 0
+    JNE TAB_OK
+    CALL CALC_TABELAS          ; so na primeira partida
+    MOV tabPronta, 1
+TAB_OK:
+    CALL DESENHAR_FUNDO
 
     ; Desenha 3 coracoes de vida
     MOV CX, 0
@@ -494,8 +529,8 @@ ABRIR_JOGO:
     MOV tiroFrAtivo, 0
 
 LOOP_JOGO:
-
     CALL ESPERA_VSYNC
+    CALL ATUALIZAR_FUNDO
 
     ; Guarda posicao anterior
     MOV AX, jipeX
@@ -627,6 +662,8 @@ CONTINUA_JOGO:
     JMP LOOP_JOGO
     
 GAME_OVER:
+    MOV fundoAtivo, 0
+    
     ; limpa a area central (x=56..263, y=56..155)
     MOV CX, 56
     MOV DX, 56
@@ -708,9 +745,20 @@ MAIN ENDP
 ; ============================================================
 
 PLOT_PIXEL PROC NEAR
+    PUSH AX
     PUSH BX
     PUSH DI
     PUSH ES
+    OR AL, AL
+    JNZ PP_OK
+    CMP fundoAtivo, 0
+    JE PP_OK
+    CMP DX, BG_Y
+    JB PP_OK
+    CMP DX, SOLO
+    JAE PP_OK
+    CALL COR_FUNDO             ; preto dentro da faixa = cor do fundo
+PP_OK:
     MOV BX, 0A000h
     MOV ES, BX
     MOV BX, DX
@@ -723,6 +771,7 @@ PLOT_PIXEL PROC NEAR
     POP ES
     POP DI
     POP BX
+    POP AX
     RET
 PLOT_PIXEL ENDP
 
@@ -1404,6 +1453,19 @@ PREENCHER_RETANGULO PROC NEAR
 
     MOV BP, BX                 ; BP = largura
     MOV BL, AL                 ; BL = cor
+    OR BL, BL
+    JNZ PRE_RAPIDO
+    CMP fundoAtivo, 0
+    JE PRE_RAPIDO
+    MOV AX, DX
+    ADD AX, SI
+    CMP AX, BG_Y
+    JBE PRE_RAPIDO             ; termina acima da faixa
+    CMP DX, SOLO
+    JAE PRE_RAPIDO             ; comeca abaixo da faixa
+    JMP PRE_LENTO
+
+PRE_RAPIDO:
     MOV AX, 0A000h
     MOV ES, AX
     MOV DI, DX
@@ -1412,16 +1474,34 @@ PREENCHER_RETANGULO PROC NEAR
     SHL AX, 8
     ADD DI, AX
     ADD DI, CX                 ; DI = Y*320 + X
-    MOV AL, BL                 ; AL = cor
+    MOV AL, BL
     CLD
 PRE_L:
     MOV CX, BP
-    REP STOSB                  ; escreve a linha inteira
+    REP STOSB
     SUB DI, BP
-    ADD DI, 320                ; proxima linha
+    ADD DI, 320
     DEC SI
     JNZ PRE_L
+    JMP PRE_SAIR
 
+PRE_LENTO:                     ; "apagar" sobre as montanhas
+    MOV BX, SI                 ; BX = altura
+PL_LIN:
+    PUSH CX
+    MOV DI, BP
+PL_COL:
+    XOR AL, AL
+    CALL PLOT_PIXEL
+    INC CX
+    DEC DI
+    JNZ PL_COL
+    POP CX
+    INC DX
+    DEC BX
+    JNZ PL_LIN
+
+PRE_SAIR:
     POP ES
     POP BP
     POP DI
@@ -2523,20 +2603,14 @@ DR_LINHA:
     PUSH CX
     MOV BX, ROCHA_W
 DR_COL:
-    CMP CX, 320                ; fora da tela (negativo ou >= 320)
+    CMP CX, 320
     JAE DR_PULA
     MOV AL, [DI]
-    CMP AL, 7                  ; transparente
+    CMP AL, 7
     JE DR_PULA
     CMP modoRocha, 0
     JE DR_PLOT
-    CALL LER_PIXEL             ; apagando: so mexe em pixel de rocha
-    CMP AL, 6
-    JE DR_ZERA
-    CMP AL, 2
-    JNE DR_PULA
-DR_ZERA:
-    XOR AL, AL
+    XOR AL, AL                 ; apagando: PLOT_PIXEL repoe o fundo
 DR_PLOT:
     CALL PLOT_PIXEL
 DR_PULA:
@@ -2690,5 +2764,381 @@ VR_PROX:
     POP AX
     RET
 VERIFICAR_ROCHAS ENDP
+
+; ============================================================
+; Rotina: DESENHAR_LINHA_CAMADA
+; Funcao: copia 320 pixels de uma linha de camada para a tela,
+;         lendo a partir da coluna 'scroll' com volta ao inicio
+; Entrada: SI = inicio da linha no mapa, BX = scroll,
+;          DI = destino na VRAM, DH = 1 se cor 7 e transparente,
+;          ES = A000h, DF = 0
+; Saida: DI avancado em 320 (demais registradores preservados)
+; ============================================================
+DESENHAR_LINHA_CAMADA PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+    PUSH SI
+    PUSH BP
+
+    MOV BP, SI                 ; BP = inicio da linha
+    MOV AX, 320                ; pixels que faltam na tela
+DLC_SEG:
+    MOV CX, BG_W
+    SUB CX, BX                 ; pixels ate o fim da linha do mapa
+    CMP CX, AX
+    JBE DLC_N
+    MOV CX, AX
+DLC_N:
+    SUB AX, CX
+    MOV SI, BP
+    ADD SI, BX
+    CMP DH, 0
+    JNE DLC_TRANSP
+    REP MOVSB                  ; camada opaca
+    JMP DLC_PROX
+
+DLC_TRANSP:
+    PUSH AX                    ; LODSB altera AL
+DLC_T_LOOP:
+    LODSB
+    CMP AL, 7
+    JE DLC_PULA
+    STOSB
+    JMP DLC_NEXT
+DLC_PULA:
+    INC DI
+DLC_NEXT:
+    LOOP DLC_T_LOOP
+    POP AX
+
+DLC_PROX:
+    XOR BX, BX                 ; proximo trecho comeca na coluna 0
+    OR AX, AX
+    JNZ DLC_SEG
+
+    POP BP
+    POP SI
+    POP CX
+    POP BX
+    POP AX
+    RET
+DESENHAR_LINHA_CAMADA ENDP
+
+; ============================================================
+; Rotina: DESENHAR_FUNDO
+; Funcao: redesenha a faixa de montanhas (azul atras, verde na
+;         frente) com os scrolls atuais
+; Entrada: scrollAzul, scrollVerde
+; Saida: faixa BG_Y..SOLO-1 da tela atualizada
+; ============================================================
+DESENHAR_FUNDO PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+    PUSH DX
+    PUSH SI
+    PUSH DI
+    PUSH ES
+
+    MOV AX, 0A000h
+    MOV ES, AX
+    CLD
+    MOV bgLinha, 0
+FD_LIN:
+    MOV AX, bgLinha
+    MOV BX, BG_W
+    MUL BX
+    MOV bgOff, AX              ; offset da linha nos mapas
+    MOV AX, bgLinha
+    ADD AX, BG_Y
+    MOV DI, AX
+    SHL AX, 8
+    SHL DI, 6
+    ADD DI, AX                 ; DI = (BG_Y + linha) * 320
+    PUSH DI
+
+    MOV SI, OFFSET fundoAzul
+    ADD SI, bgOff
+    MOV BX, scrollAzul
+    XOR DH, DH                 ; azul: opaco
+    CALL DESENHAR_LINHA_CAMADA
+
+    POP DI
+    MOV SI, OFFSET fundoVerde
+    ADD SI, bgOff
+    MOV BX, scrollVerde
+    MOV DH, 1                  ; verde: cor 7 transparente
+    CALL DESENHAR_LINHA_CAMADA
+
+    INC bgLinha
+    CMP bgLinha, BG_H
+    JB FD_LIN
+
+    POP ES
+    POP DI
+    POP SI
+    POP DX
+    POP CX
+    POP BX
+    POP AX
+    RET
+DESENHAR_FUNDO ENDP
+
+; ============================================================
+; Rotina: ATUALIZAR_FUNDO
+; Funcao: avanca os scrolls (verde junto com o piso, azul mais
+;         lento) e redesenha a faixa de montanhas
+; Entrada: VEL_CHAO, AZUL_DIV
+; Saida: scrollVerde/scrollAzul atualizados e fundo redesenhado
+; ============================================================
+; ============================================================
+; Rotina: CALC_TAB
+; Funcao: para cada coluna c do mapa, acha a primeira e a ultima
+;         linha em que a coluna c difere da coluna c+1 (com volta)
+; Entrada: SI = offset do mapa (BG_W x BG_H), tabBase = offset da tabela
+; Saida: tabela[c] = 1a linha (0FFh se nenhuma), tabela[256+c] = ultima
+; ============================================================
+CALC_TAB PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+    PUSH DX
+    PUSH DI
+
+    MOV tabCol, 0
+CT_COL:
+    MOV BX, SI
+    ADD BX, tabCol             ; BX -> mapa[0][c]
+    MOV DI, tabCol
+    INC DI
+    AND DI, 0FFh               ; (c+1) mod 256
+    ADD DI, SI                 ; DI -> mapa[0][c+1]
+    MOV DL, 0FFh               ; lo
+    XOR DH, DH                 ; hi
+    XOR CX, CX                 ; CL = linha
+CT_ROW:
+    MOV AL, [BX]
+    CMP AL, [DI]
+    JE CT_IGUAL
+    CMP DL, 0FFh
+    JNE CT_HI
+    MOV DL, CL
+CT_HI:
+    MOV DH, CL
+CT_IGUAL:
+    ADD BX, BG_W
+    ADD DI, BG_W
+    INC CL
+    CMP CL, BG_H
+    JB CT_ROW
+
+    MOV BX, tabCol
+    ADD BX, tabBase
+    MOV [BX], DL
+    MOV [BX+256], DH
+    INC tabCol
+    CMP tabCol, 256
+    JAE CT_FIM
+    JMP CT_COL
+CT_FIM:
+    POP DI
+    POP DX
+    POP CX
+    POP BX
+    POP AX
+    RET
+CALC_TAB ENDP
+
+; ============================================================
+; Rotina: CALC_TABELAS
+; Funcao: monta as tabelas de mudanca das duas camadas
+; Entrada: fundoVerde, fundoAzul
+; Saida: chV e chA preenchidas
+; ============================================================
+CALC_TABELAS PROC NEAR
+    PUSH SI
+    MOV SI, OFFSET fundoVerde
+    MOV tabBase, OFFSET chV
+    CALL CALC_TAB
+    MOV SI, OFFSET fundoAzul
+    MOV tabBase, OFFSET chA
+    CALL CALC_TAB
+    POP SI
+    RET
+CALC_TABELAS ENDP
+
+; ============================================================
+; Rotina: REPINTAR_FUNDO
+; Funcao: repinta so os pixels que mudaram quando uma camada
+;         andou 1 px, usando a cor composta (verde, senao azul)
+; Entrada: rfTab = tabela da camada que andou,
+;          rfIdx = scroll ANTIGO dessa camada (byte),
+;          scrollVerde e scrollAzul ja atualizados
+; Saida: VRAM atualizada
+; ============================================================
+REPINTAR_FUNDO PROC NEAR
+    PUSH AX
+    PUSH BX
+    PUSH CX
+    PUSH DX
+    PUSH SI
+    PUSH DI
+    PUSH ES
+
+    MOV AX, 0A000h
+    MOV ES, AX
+    MOV rfX, 0
+RF_COL:
+    MOV BL, rfIdx
+    XOR BH, BH
+    ADD BX, rfTab
+    MOV AL, [BX]               ; primeira linha que muda
+    MOV AH, [BX+256]           ; ultima
+    CMP AL, AH
+    JA RF_PROX                 ; nada muda nesta coluna
+
+    MOV CL, AH
+    SUB CL, AL
+    INC CL
+    XOR CH, CH                 ; CX = quantidade de linhas
+
+    MOV BH, AL                 ; ponteiro verde: linha<<8 | coluna
+    MOV DX, scrollVerde
+    ADD DX, rfX
+    MOV BL, DL
+
+    MOV DX, scrollAzul         ; ponteiro azul
+    ADD DX, rfX
+    MOV DH, AL
+    MOV SI, DX
+
+    XOR AH, AH                 ; endereco na tela
+    ADD AX, BG_Y
+    MOV DI, AX
+    SHL DI, 6
+    SHL AX, 8
+    ADD DI, AX
+    ADD DI, rfX
+RF_ROW:
+    MOV AL, fundoVerde[BX]
+    CMP AL, 7
+    JNE RF_PUT
+    MOV AL, fundoAzul[SI]
+RF_PUT:
+    MOV ES:[DI], AL
+    INC BH
+    ADD SI, 256
+    ADD DI, 320
+    LOOP RF_ROW
+
+RF_PROX:
+    INC rfIdx
+    INC rfX
+    CMP rfX, 320
+    JAE RF_FIM
+    JMP RF_COL
+RF_FIM:
+    POP ES
+    POP DI
+    POP SI
+    POP DX
+    POP CX
+    POP BX
+    POP AX
+    RET
+REPINTAR_FUNDO ENDP
+
+; ============================================================
+; Rotina: ATUALIZAR_FUNDO
+; Funcao: avanca os scrolls (verde VEL_CHAO px por quadro, azul
+;         1 px a cada AZUL_DIV quadros) e repinta so o que mudou
+; Entrada: VEL_CHAO, AZUL_DIV, tabelas chV/chA
+; Saida: scrollVerde/scrollAzul atualizados e fundo repintado
+; ============================================================
+ATUALIZAR_FUNDO PROC NEAR
+    PUSH AX
+    PUSH CX
+
+    MOV CX, VEL_CHAO
+AF_VERDE:
+    MOV AX, scrollVerde
+    MOV rfIdx, AL              ; scroll antigo
+    INC AX
+    CMP AX, BG_W
+    JB AF_V_OK
+    SUB AX, BG_W
+AF_V_OK:
+    MOV scrollVerde, AX
+    MOV rfTab, OFFSET chV
+    PUSH CX
+    CALL REPINTAR_FUNDO
+    POP CX
+    LOOP AF_VERDE
+
+    INC azulCnt
+    CMP azulCnt, AZUL_DIV
+    JB AF_FIM
+    MOV azulCnt, 0
+    MOV AX, scrollAzul
+    MOV rfIdx, AL
+    INC AX
+    CMP AX, BG_W
+    JB AF_A_OK
+    SUB AX, BG_W
+AF_A_OK:
+    MOV scrollAzul, AX
+    MOV rfTab, OFFSET chA
+    CALL REPINTAR_FUNDO
+AF_FIM:
+    POP CX
+    POP AX
+    RET
+ATUALIZAR_FUNDO ENDP
+
+; ============================================================
+; Rotina: COR_FUNDO
+; Funcao: devolve a cor do fundo no pixel (x, y) da faixa
+; Entrada: CX = x (0..319), DX = y (BG_Y..SOLO-1)
+; Saida: AL = cor (verde, senao azul; o azul ja tem ceu preto)
+; ============================================================
+COR_FUNDO PROC NEAR
+    PUSH BX
+    PUSH DX
+    PUSH SI
+
+    MOV AX, DX
+    SUB AX, BG_Y
+    MOV BX, BG_W
+    MUL BX                     ; AX = offset da linha
+    MOV SI, AX
+
+    MOV BX, scrollVerde
+    ADD BX, CX
+CF_V1:
+    CMP BX, BG_W
+    JB CF_V2
+    SUB BX, BG_W
+    JMP CF_V1
+CF_V2:
+    MOV AL, fundoVerde[SI+BX]
+    CMP AL, 7
+    JNE CF_FIM
+
+    MOV BX, scrollAzul
+    ADD BX, CX
+CF_A1:
+    CMP BX, BG_W
+    JB CF_A2
+    SUB BX, BG_W
+    JMP CF_A1
+CF_A2:
+    MOV AL, fundoAzul[SI+BX]
+CF_FIM:
+    POP SI
+    POP DX
+    POP BX
+    RET
+COR_FUNDO ENDP
 
 END MAIN
