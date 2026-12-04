@@ -11,112 +11,122 @@
 
 .DATA
 
-TEMPO_INICIAL  EQU 60       ; segundos de jogo
-COL_TEMPO      EQU 33       ; coluna de texto do contador (x = 33*8 = 264)
-tempoRestante  DW 60
-ultimoTick     DW 0
+; ---------------- Tempo de jogo ----------------
+TEMPO_INICIAL  EQU 60       ; duracao da partida em segundos
+COL_TEMPO      EQU 33       ; coluna de texto do contador de tempo (x = 33*8 = 264)
+tempoRestante  DW 60        ; segundos que faltam (chega a 0 = GAME OVER)
+ultimoTick     DW 0         ; ultimo valor lido do relogio da BIOS (18,2 ticks/s)
 
-jipeX   DW 0          ; posicao X do jipe
-jipeY   DW 160        ; posicao Y do jipe
-VELOCIDADE EQU 3      ; pixels por movimento
-LIMITE_X   EQU 140    ; metade da tela (160) - largura do jipe (20)
+; ---------------- Jipe: posicao e movimento ----------------
+jipeX   DW 0                ; posicao X atual do jipe (px)
+jipeY   DW 160              ; posicao Y atual do jipe (px, topo do sprite)
+VELOCIDADE EQU 3            ; pixels andados por toque nas setas esquerda/direita
+LIMITE_X   EQU 140          ; X maximo do jipe: metade da tela (160) - largura do jipe (20)
 
-CHAO         EQU 160   ; Y do jipe no chao
-ALTURA_PULO  EQU 15    ; altura maxima do pulo (px)
-VEL_PULO     EQU 1     ; px por quadro na subida e na descida
-DESLOC_TOPO  EQU 5     ; px horizontais que ele "fica" no topo
-estadoPulo   DB 0      ; 0 = chao, 1 = subindo, 2 = topo, 3 = descendo
-deslocTopo   DW 0      ; px andados na horizontal enquanto esta no topo
-oldX         DW 0      ; posicao anterior (para apagar)
-oldY         DW 0
+; ---------------- Jipe: salto ----------------
+CHAO         EQU 183        ; Y do jipe quando esta no chao
+ALTURA_PULO  EQU 15         ; altura maxima do salto (px acima do chao)
+VEL_PULO     EQU 1          ; px por quadro na subida e na descida
+DESLOC_TOPO  EQU 5          ; px de cenario que o jipe fica parado no topo do salto
+estadoPulo   DB 0           ; fase do salto: 0 = chao, 1 = subindo, 2 = topo, 3 = descendo
+deslocTopo   DW 0           ; px de cenario ja passados enquanto esta no topo
+oldX         DW 0           ; X do jipe no quadro anterior (para apagar)
+oldY         DW 0           ; Y do jipe no quadro anterior (para apagar)
 
-LIMITE_SUP       EQU 15    ; linha limite do tiro superior
-TIRO_SUP_ALT     EQU 4     ; tiro superior: 2 px de largura x 4 de altura
-VEL_TIRO_SUP     EQU 4     ; px por quadro
-VEL_TIRO_FRENTE  EQU 4     ; px por quadro
-ALCANCE_FRENTE   EQU 50    ; distancia maxima do tiro frontal (px)
-COR_TIRO_SUP     EQU 0Eh   ; amarelo
-COR_TIRO_FRENTE  EQU 0Ch   ; vermelho
+; ---------------- Tiros do jipe ----------------
+LIMITE_SUP       EQU 15     ; linha onde o tiro superior desaparece (limite do espaco lunar)
+TIRO_SUP_ALT     EQU 4      ; altura do tiro superior (largura fixa de 2 px)
+VEL_TIRO_SUP     EQU 4      ; px por quadro do tiro superior (sobe)
+VEL_TIRO_FRENTE  EQU 4      ; px por quadro do tiro frontal (vai para a direita)
+ALCANCE_FRENTE   EQU 50     ; distancia maxima do tiro frontal (px)
+COR_TIRO_SUP     EQU 0Eh    ; cor do tiro superior (amarelo)
+COR_TIRO_FRENTE  EQU 0Ch    ; cor do tiro frontal (vermelho)
 
-pedidoTiro   DB 0          ; 1 = espaco foi apertado neste quadro
-tiroSupAtivo DB 0
-tiroSupX     DW 0
-tiroSupY     DW 0          ; linha do topo do tiro
-tiroFrAtivo  DB 0
-tiroFrX      DW 0
-tiroFrY      DW 0
-tiroFrDist   DW 0          ; px ja percorridos
+pedidoTiro   DB 0           ; 1 = barra de espaco apertada neste quadro
+tiroSupAtivo DB 0           ; 1 = existe um tiro superior no ar
+tiroSupX     DW 0           ; X do tiro superior
+tiroSupY     DW 0           ; Y (linha do topo) do tiro superior
+tiroFrAtivo  DB 0           ; 1 = existe um tiro frontal no ar
+tiroFrX      DW 0           ; X do tiro frontal
+tiroFrY      DW 0           ; Y do tiro frontal
+tiroFrDist   DW 0           ; px que o tiro frontal ja percorreu (para no ALCANCE_FRENTE)
 
-MAX_NAVES   EQU 3
-NAVE_W      EQU 14
-NAVE_H      EQU 14
-NAVE_Y_MIN  EQU 15      ; linha minima de aparecimento
-NAVE_Y_MAX  EQU 100     ; linha maxima de aparecimento
-NAVE_DIST   EQU 30      ; distancia minima entre naves do grupo
-VEL_NAVE    EQU 1       ; px por quadro (para a esquerda)
+; ---------------- Naves alienigenas ----------------
+MAX_NAVES   EQU 3           ; maximo de naves por grupo (tamanho dos arrays)
+NAVE_W      EQU 14          ; largura da nave (px)
+NAVE_H      EQU 14          ; altura da nave (px)
+NAVE_Y_MIN  EQU 15          ; linha minima onde uma nave pode aparecer
+NAVE_Y_MAX  EQU 100         ; linha maxima onde uma nave pode aparecer
+NAVE_DIST   EQU 30          ; distancia vertical minima entre naves do mesmo grupo (px)
+VEL_NAVE    EQU 1           ; px por quadro (movimento para a esquerda)
+ESPERA_NAVE EQU 140         ; quadros entre a entrada de uma nave e a proxima do grupo (~2 s)
 
-naveAtiva   DW 0, 0, 0
-ESPERA_NAVE EQU 140          ; quadros entre naves do grupo (~2 s a 70 Hz)
-naveEspera  DW 0, 0, 0       ; quadros ate a nave entrar na tela
-naveX       DW 0, 0, 0
-naveY       DW 0, 0, 0
-tipoGrupo   DW 0        ; 0, 2 ou 4 (indice na tabela, em bytes)
-qtdGrupo    DW 0
-yMinProx    DW 0
-navesVivas  DW 0
-apagarFlag  DB 0        ; 1 = desenhar_nave apaga em vez de desenhar
-semente     DW 1234h
+naveAtiva   DW 0, 0, 0      ; 1 = a nave esta na tela
+naveEspera  DW 0, 0, 0      ; quadros que faltam para a nave entrar na tela
+naveX       DW 0, 0, 0      ; X de cada nave
+naveY       DW 0, 0, 0      ; Y de cada nave
+tipoGrupo   DW 0            ; tipo do grupo: 0, 2 ou 4 (indice em bytes na tabNaves)
+qtdGrupo    DW 0            ; quantidade de naves do grupo atual (1 a 3)
+yMinProx    DW 0            ; menor Y permitido para a proxima nave (anterior + NAVE_DIST)
+navesVivas  DW 0            ; naves do grupo ainda ativas ou esperando para entrar
+apagarFlag  DB 0            ; 0 = a rotina de nave desenha, 1 = apaga
+semente     DW 1234h        ; semente do gerador de numeros aleatorios
 
-BOMBA_W     EQU 2
-BOMBA_H     EQU 4
-VEL_BOMBA   EQU 2        ; px por quadro
-SOLO        EQU 170      ; linha do solo (CHAO + altura do jipe)
-COR_BOMBA   EQU 0Fh      ; branco (nao confunde com EH_NAVE nem EH_ROCHA)
+; ---------------- Bombas das naves ----------------
+BOMBA_W     EQU 2           ; largura da bomba (px)
+BOMBA_H     EQU 4           ; altura da bomba (px)
+VEL_BOMBA   EQU 2           ; px por quadro (cai para baixo)
+SOLO        EQU 193         ; linha do solo (topo do piso = CHAO + altura do jipe)
+COR_BOMBA   EQU 0Fh         ; cor da bomba (branco)
 
-bombaAtiva  DW 0, 0, 0   ; uma bomba por nave (mesmo indice)
-bombaX      DW 0, 0, 0
-bombaY      DW 0, 0, 0
-naveTimer   DW 0, 0, 0   ; quadros ate o proximo disparo
-vidas       DB 3
+bombaAtiva  DW 0, 0, 0      ; 1 = a nave de mesmo indice tem uma bomba no ar
+bombaX      DW 0, 0, 0      ; X de cada bomba
+bombaY      DW 0, 0, 0      ; Y de cada bomba
+naveTimer   DW 0, 0, 0      ; quadros ate o proximo disparo de cada nave
+vidas       DB 3            ; vidas restantes (0 = GAME OVER)
 
-COL_PONTOS     EQU 17       ; coluna de texto (x = 17*8 = 136)
-PONTOS_NAVE    EQU 100
-pontos         DW 0
+; ---------------- Pontuacao ----------------
+COL_PONTOS     EQU 17       ; coluna de texto do placar (x = 17*8 = 136)
+PONTOS_NAVE    EQU 100      ; pontos por nave destruida
+pontos         DW 0         ; pontuacao atual
 
-COR_PISO    EQU 0Eh          ; amarelo
-PISO_ALT    EQU 200 - SOLO   ; 30 linhas (Y = 170 a 199)
+; ---------------- Piso ----------------
+COR_PISO    EQU 0Eh         ; cor do piso (amarelo)
+PISO_ALT    EQU 200 - SOLO  ; altura do piso: da linha SOLO ate o fim da tela (30 px)
 
-MAX_CRAT    EQU 3
-CRAT_W      EQU 14
-CRAT_H      EQU 7
-CRAT_DIST   EQU 150          ; distancia minima entre crateras (px)
-VEL_CHAO    EQU 1            ; px por quadro (velocidade do cenario)
+; ---------------- Crateras ----------------
+MAX_CRAT    EQU 3           ; maximo de crateras ao mesmo tempo (tamanho dos arrays)
+CRAT_W      EQU 14          ; largura da cratera (px)
+CRAT_H      EQU 7           ; altura da cratera (px)
+CRAT_DIST   EQU 150         ; distancia horizontal minima entre crateras (px)
+VEL_CHAO    EQU 1           ; px por quadro que o cenario anda para a esquerda
+PONTOS_CRAT EQU 50          ; pontos por cratera superada (e por rocha destruida/superada)
+CRAT_FOLGA  EQU 3           ; tolerancia: jipe conta como "no ar" se jipeY <= CHAO - CRAT_FOLGA
 
-crateraAtiva DW 0, 0, 0
-crateraX     DW 0, 0, 0
-crateraTipo  DW 0, 0, 0      ; 0, 2 ou 4 (indice em tabCrat, em bytes)
-gapCrat      DW 0            ; px ate a proxima cratera nascer
-modoCrat     DB 0            ; 0 = desenha, 1 = apaga
-PONTOS_CRAT  EQU 50
-CRAT_FOLGA   EQU 3           ; tolerancia: jipe "no chao" se jipeY > CHAO - 5
-crateraEstado DW 0, 0, 0     ; 0 = pendente, 1 = ja resolvida
+crateraAtiva  DW 0, 0, 0    ; 1 = cratera ativa na tela
+crateraX      DW 0, 0, 0    ; X de cada cratera
+crateraTipo   DW 0, 0, 0    ; tipo: 0, 2 ou 4 (indice em bytes na tabCrat)
+gapCrat       DW 0          ; px de cenario ate nascer a proxima cratera
+modoCrat      DB 0          ; 0 = rotina de cratera desenha, 1 = apaga
+crateraEstado DW 0, 0, 0    ; 0 = pendente (ainda vale pontos/dano), 1 = ja resolvida
 
-MAX_ROCHAS   EQU 4
-ROCHA_W      EQU 12
-ROCHA_H      EQU 10
-ROCHA_Y      EQU SOLO - ROCHA_H   ; topo da rocha = 160 (apoiada no piso)
-ROCHA_MARGEM EQU 30               ; folga entre rocha e crateras
-ROCHA_FOLGA  EQU 5                ; tolerancia na colisao com o jipe
-JIPE_H       EQU 10
-JIPE_W       EQU 20     ; largura do jipe
-JIPE_X_INI   EQU 0      ; coluna inicial do jipe
+; ---------------- Rochas ----------------
+MAX_ROCHAS   EQU 4          ; maximo de rochas ao mesmo tempo (tamanho dos arrays)
+ROCHA_W      EQU 12         ; largura da rocha (px)
+ROCHA_H      EQU 10         ; altura da rocha (px)
+ROCHA_Y      EQU SOLO - ROCHA_H ; Y do topo da rocha (apoiada no piso = 160)
+ROCHA_MARGEM EQU 30         ; folga minima entre a rocha e as crateras vizinhas (px)
+ROCHA_FOLGA  EQU 5          ; tolerancia na colisao: jipe conta como "no ar" mais cedo
+JIPE_H       EQU 10         ; altura do jipe (px)
+JIPE_W       EQU 20         ; largura do jipe (px)
+JIPE_X_INI   EQU 0          ; coluna onde o jipe (re)nasce
 
-rochaAtiva   DW 0, 0, 0, 0
-rochaX       DW 0, 0, 0, 0
-rochaTipo    DW 0, 0, 0, 0        ; 0, 2, 4 ou 6 (indice em tabRocha)
-rochaHits    DW 0, 0, 0, 0        ; tiros recebidos (rocha 4)
-rochaEstado  DW 0, 0, 0, 0        ; 0 = pendente, 1 = resolvida
-modoRocha    DB 0                 ; 0 = desenha, 1 = apaga
+rochaAtiva   DW 0, 0, 0, 0  ; 1 = rocha ativa na tela
+rochaX       DW 0, 0, 0, 0  ; X de cada rocha
+rochaTipo    DW 0, 0, 0, 0  ; tipo: 0, 2, 4 ou 6 (indice em bytes na tabRocha)
+rochaHits    DW 0, 0, 0, 0  ; tiros recebidos (so a rocha 4 precisa de 2)
+rochaEstado  DW 0, 0, 0, 0  ; 0 = pendente, 1 = resolvida (superada ou colidiu)
+modoRocha    DB 0           ; 0 = rotina de rocha desenha, 1 = apaga
 
 ; Titulos sem espacos desnecessarios nas pontas (Carregamento ultra-rapido)
 titulo1  DB '__  __', '$'
@@ -256,45 +266,45 @@ rocha1_map DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
            DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
            DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
            DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
-           DB 7, 7, 7, 7, 7, 6, 6, 2, 7, 7, 7, 7
-           DB 7, 7, 7, 6, 6, 6, 6, 2, 2, 7, 7, 7
-           DB 7, 6, 6, 6, 6, 6, 6, 2, 2, 7, 7, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 2
-           
+           DB 7, 7, 7, 6, 2, 7, 7, 7, 7, 7, 7, 7
+           DB 7, 7, 6, 6, 2, 7, 7, 7, 7, 7, 7, 7
+           DB 7, 6, 6, 2, 2, 7, 7, 7, 7, 7, 7, 7
+           DB 7, 6, 2, 6, 2, 7, 7, 7, 7, 7, 7, 7
+           DB 7, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7
+           DB 6, 6, 6, 6, 6, 6, 2, 7, 7, 7, 7, 7
+
 rocha2_map DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
-           DB 7, 7, 7, 7, 7, 6, 6, 2, 7, 7, 7, 7
-           DB 7, 7, 7, 6, 6, 6, 6, 2, 2, 7, 7, 7
-           DB 7, 7, 6, 6, 6, 6, 6, 6, 6, 2, 7, 7
-           DB 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           
+           DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
+           DB 7, 7, 7, 6, 2, 7, 7, 7, 7, 7, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 7, 2, 2, 7, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 2, 2, 2, 7, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 2, 2, 2, 7, 7, 7
+           DB 7, 6, 6, 6, 6, 2, 2, 2, 2, 7, 7, 7
+           DB 7, 6, 6, 2, 2, 6, 6, 6, 2, 2, 7, 7
+           DB 6, 6, 2, 6, 6, 6, 2, 2, 6, 2, 7, 7
+           DB 6, 2, 6, 6, 6, 2, 6, 6, 6, 2, 2, 7
+
 rocha3_map DB 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
-           DB 7, 7, 7, 6, 6, 2, 2, 7, 7, 7, 7, 7
-           DB 7, 7, 6, 6, 6, 6, 2, 2, 7, 7, 7, 7
-           DB 7, 6, 6, 6, 6, 6, 6, 2, 7, 7, 7, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 2, 7, 7, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 7, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           
-rocha4_map DB 7, 7, 7, 7, 7, 6, 6, 2, 7, 7, 7, 7
-           DB 7, 7, 7, 6, 6, 6, 6, 2, 2, 7, 7, 7
-           DB 7, 7, 6, 6, 6, 6, 6, 6, 2, 2, 7, 7
-           DB 7, 6, 6, 6, 6, 6, 6, 6, 6, 2, 2, 7
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
-           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2
+           DB 7, 7, 7, 7, 7, 2, 2, 2, 7, 7, 7, 7
+           DB 7, 7, 7, 7, 7, 6, 2, 2, 2, 7, 7, 7
+           DB 7, 7, 7, 7, 6, 6, 6, 2, 2, 7, 7, 7
+           DB 7, 7, 7, 2, 6, 6, 6, 6, 2, 7, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 6, 2, 6, 2, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 6, 6, 6, 2, 7, 7
+           DB 7, 6, 6, 6, 2, 6, 6, 6, 2, 7, 7, 7
+           DB 6, 6, 6, 6, 6, 6, 6, 6, 2, 2, 7, 7
+           DB 2, 6, 6, 6, 6, 6, 6, 2, 2, 2, 2, 7
+
+rocha4_map DB 7, 7, 7, 7, 7, 2, 2, 7, 7, 7, 7, 7
+           DB 7, 7, 7, 7, 6, 6, 2, 2, 7, 7, 7, 7
+           DB 7, 7, 7, 6, 6, 2, 2, 2, 7, 7, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 6, 2, 7, 7, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 2, 2, 2, 2, 7, 7
+           DB 7, 7, 6, 6, 6, 6, 2, 6, 6, 2, 2, 7
+           DB 7, 7, 6, 6, 6, 2, 6, 6, 6, 2, 2, 7
+           DB 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 2, 7
+           DB 7, 6, 6, 6, 2, 6, 6, 6, 2, 6, 6, 2
+           DB 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6
 
 cratera1_map DB 4, 4, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 4, 4
              DB 4, 4, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 4, 6
@@ -324,40 +334,42 @@ tabNaves    DW OFFSET nave1_map, OFFSET nave2_map, OFFSET nave3_map
 tabCrat     DW OFFSET cratera1_map, OFFSET cratera2_map, OFFSET cratera3_map
 tabRocha    DW OFFSET rocha1_map, OFFSET rocha2_map, OFFSET rocha3_map, OFFSET rocha4_map
 
-MENU_Y       EQU 100     ; linha dos elementos (entre o titulo e o menu)
-MENU_VEL     EQU 1       ; px por quadro
-MENU_N       EQU 4       ; jipe + 3 naves
-MENU_REINI   EQU -20     ; X de reaparecimento (fora da tela, a esquerda)
+; ---------------- Animacao do menu ----------------
+MENU_Y       EQU 100        ; linha (Y) dos elementos animados, entre titulo e menu
+MENU_VEL     EQU 1          ; px por quadro da animacao
+MENU_N       EQU 4          ; quantidade de elementos animados (jipe + 3 naves)
+MENU_REINI   EQU -20        ; X onde reaparecem, fora da tela pela esquerda
 
-menuX        DW 10, 60, 100, 140
-menuW        DW 20, 14, 14, 14
-menuH        DW 10, 14, 14, 14
-menuMap      DW OFFSET jipe_map, OFFSET nave1_map, OFFSET nave2_map, OFFSET nave3_map
-spriteApagar DB 0        ; 1 = DESENHAR_SPRITE_CLIP apaga em vez de desenhar
+menuX        DW 10, 60, 100, 140                                          ; X de cada elemento
+menuW        DW 20, 14, 14, 14                                            ; largura de cada elemento
+menuH        DW 10, 14, 14, 14                                            ; altura de cada elemento
+menuMap      DW OFFSET jipe_map, OFFSET nave1_map, OFFSET nave2_map, OFFSET nave3_map ; sprite de cada um
+spriteApagar DB 0           ; 1 = a rotina de sprite apaga em vez de desenhar
 
-selecao DB 0
-animX   DW 10    ; Posicao X em pixels (0..319)
+selecao DB 0                ; opcao do menu: 0 = JOGAR, 1 = SAIR
+animX   DW 10               ; (nao usada mais; pode apagar)
 
-BG_W         EQU 256            ; largura do mapa
-BG_H         EQU 64             ; altura do mapa
-BG_Y         EQU SOLO - BG_H    ; topo da faixa (106)
-AZUL_DIV     EQU 2              ; azul anda 1 px a cada 2 quadros
+; ---------------- Fundo (montanhas) ----------------
+BG_W         EQU 256        ; largura dos mapas de montanha (px; precisa ser 256)
+BG_H         EQU 64         ; altura dos mapas de montanha (px)
+BG_Y         EQU SOLO - BG_H ; linha onde a faixa de montanhas comeca (106)
+AZUL_DIV     EQU 2          ; o fundo azul anda 1 px a cada AZUL_DIV quadros (parallax)
 
-scrollAzul   DW 0
-scrollVerde  DW 0
-azulCnt      DB 0
-fundoAtivo   DB 0               ; 1 = apagar com a cor do fundo
-bgLinha      DW 0
-bgOff        DW 0
+scrollAzul   DW 0           ; coluna do mapa azul exibida na borda esquerda
+scrollVerde  DW 0           ; coluna do mapa verde exibida na borda esquerda
+azulCnt      DB 0           ; contador de quadros para o azul andar mais devagar
+fundoAtivo   DB 0           ; 1 = apagar sprites repondo a cor do fundo (nao preto)
+bgLinha      DW 0           ; linha atual do desenho completo do fundo
+bgOff        DW 0           ; offset da linha atual nos mapas
 
-tabPronta    DB 0
-tabCol       DW 0
-tabBase      DW 0
-rfX          DW 0
-rfIdx        DB 0
-rfTab        DW 0
-chV          DB 512 DUP(0)   ; verde: [0..255] = 1a linha que muda, [256..511] = ultima
-chA          DB 512 DUP(0)   ; azul: idem
+tabPronta    DB 0           ; 1 = tabelas chV/chA ja calculadas
+tabCol       DW 0           ; coluna em processamento no calculo das tabelas
+tabBase      DW 0           ; offset da tabela que esta sendo preenchida
+rfX          DW 0           ; coluna da tela em repintura
+rfIdx        DB 0           ; coluna do mapa (byte) correspondente a rfX
+rfTab        DW 0           ; tabela da camada que andou (chV ou chA)
+chV          DB 512 DUP(0)  ; verde: [0..255] = 1a linha que muda, [256..511] = ultima
+chA          DB 512 DUP(0)  ; azul: igual ao verde
 
 INCLUDE azul.inc
 INCLUDE verde.inc
@@ -434,7 +446,7 @@ TECLA_BAIXO:
     JMP ESPERA_LIBERAR_TECLA
 
 ESPERA_LIBERAR_TECLA:
-    ; Pequena pausa para evitar leitura repetida da mesma tecla em milissegundos
+    ; Pequena pausa para evitar leitura repetida da mesma tecla em ms
     MOV CX, 2000
 PAUSA_TECLA:
     LOOP PAUSA_TECLA
